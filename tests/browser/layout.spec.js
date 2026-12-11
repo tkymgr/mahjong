@@ -48,6 +48,53 @@ test('PLAYER open melds and concealed kan backs fit the frontal rack without ove
  }
 });
 
+test('drawing a tile fills a separate slot without moving the hand or melds',async({page})=>{
+ await ready(page);await page.locator('#start-game').click();
+ await page.waitForFunction(()=>window.mahjongGame.session.pending?.kind==='round');
+ const cases=await page.evaluate(()=>{
+  const {session,table}=window.mahjongGame;
+  session.engine.dispose();session.pending=null;session.phase='playing';
+  const Hand=session.humanHand.constructor;
+  const snapshot=()=>{
+   table.draw();
+   return table.tiles.filter(t=>t.player===0&&t.screenSpace).map(({code,kind,drawn,x,y,w,h})=>({code,kind,drawn,x,y,w,h}));
+  };
+  return ['m123456p123s789z1','m123p123s789z1,m111-'].map(setup=>{
+   const hand=Hand.fromString(setup);
+   session.model.shoupai[session.humanSeat]=hand;
+   const before=snapshot();
+   hand.zimo('z1');
+   const during=snapshot();
+   const drawn=during.find(tile=>tile.drawn);
+   let discard;
+   session.request({kind:'discard',choices:[],discards:['z1','z1_']},reply=>{discard=reply.dapai;});
+   snapshot();
+   table.activate(table.hits.find(tile=>tile.drawn).id);
+   const afterSelection=snapshot();
+   hand.dapai(discard);
+   const after=snapshot();
+   hand.zimo('m9');
+   const beforeHandDiscard=snapshot();
+   hand.dapai('z1');
+   const afterHandDiscard=snapshot();
+   return {before,during,drawn,discard,afterSelection,after,beforeHandDiscard,afterHandDiscard};
+  });
+ });
+ for(const {before,during,drawn,discard,afterSelection,after,beforeHandDiscard,afterHandDiscard} of cases){
+  const lastHand=before.findLast(tile=>tile.kind==='hand');
+  expect(during.filter(tile=>!tile.drawn)).toEqual(before);
+  expect(drawn.code).toBe('z1');
+  expect(drawn.x-lastHand.x-lastHand.w).toBeCloseTo((TILE.pitch-TILE.width+PLAYER_HAND.drawGap)*drawn.w/TILE.width,3);
+  expect(discard).toBe('z1_');
+  expect(afterSelection).toEqual(during);
+  expect(after).toEqual(before);
+  expect(beforeHandDiscard.find(tile=>tile.code==='m9')?.drawn).toBe(true);
+  expect(afterHandDiscard.find(tile=>tile.code==='m9')?.drawn).toBe(false);
+  expect(afterHandDiscard.some(tile=>tile.code==='z1')).toBe(false);
+  expect(afterHandDiscard.map(({x,y,w,h})=>({x,y,w,h}))).toEqual(before.map(({x,y,w,h})=>({x,y,w,h})));
+ }
+});
+
 test('the world camera keeps aligned side rows, perspective depth and ground contact',async({page})=>{
  await ready(page);await page.locator('#start-game').click();await page.waitForFunction(()=>window.mahjongGame.session.pending?.kind==='round');
  const info=await page.evaluate(()=>{const t=window.mahjongGame.table;t.draw();return {camera:t.camera.camera.projection,shadows:t.light.light.castShadows,players:[1,2,3].map(id=>t.tiles.filter(p=>p.kind==='hand'&&p.player===id).map(p=>({x:p.position.x,y:p.position.y,z:p.position.z,w:p.w,h:p.h,height:p.height,scale:p.scale,yaw:p.yaw,back:p.entity.forward.toArray(),contact:p.position.y-p.height/2}))),meshes:t.model.meshes};});

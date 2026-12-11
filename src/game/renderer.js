@@ -125,17 +125,26 @@ export class TableRenderer {
   playerHand(cards,melds,revealAll=false){
     const aspect=this.device.width/this.device.height;
     this.handCamera.camera.orthoHeight=BOARD_WIDTH/aspect/2;
-    const closed=cards.length*TILE.pitch*PLAYER_HAND.scale+(cards.some(c=>c.drawn)?14*PLAYER_HAND.scale:0);
+    // handTiles puts the drawn tile last. Keep its slot in the rack even
+    // while empty so drawing a tile cannot recenter or resize the hand.
+    const drawn=cards.at(-1)?.drawn?cards.at(-1):null;
+    const hand=drawn?cards.slice(0,-1):cards;
+    const drawSpan=TILE.pitch+PLAYER_HAND.drawGap;
+    const closed=(hand.length*TILE.pitch+drawSpan)*PLAYER_HAND.scale;
     const open=melds.reduce((sum,meld)=>sum+16+meld.reduce((n,c)=>n+((c.called?TILE.height:TILE.width)+2)*PLAYER_HAND.meldScale,0),0);
     const fit=Math.min(1,BOARD_WIDTH*PLAYER_HAND.maxWidth/(closed+open));
     const handScale=PLAYER_HAND.scale*fit,meldScale=PLAYER_HAND.meldScale*fit;
     const baseline=-this.handCamera.camera.orthoHeight+2*this.handCamera.camera.orthoHeight*PLAYER_HAND.bottom/BOARD_HEIGHT;
     let x=-(closed+open)*fit/2;
-    cards.forEach((card,index)=>{
-      if(card.drawn)x+=14*handScale;
-      this.tile(card.tile,{x:x+TILE.width*handScale/2,z:0,layer:baseline},{player:0,index,drawn:card.drawn,winning:this.session.result?.type==='hule'&&this.session.result.winnerId===0&&card.drawn,scale:handScale,screenSpace:true});
+    hand.forEach((card,index)=>{
+      this.tile(card.tile,{x:x+TILE.width*handScale/2,z:0,layer:baseline},{player:0,index,scale:handScale,screenSpace:true});
       x+=TILE.pitch*handScale;
     });
+    if(drawn){
+      const winning=this.session.result?.type==='hule'&&this.session.result.winnerId===0;
+      this.tile(drawn.tile,{x:x+(PLAYER_HAND.drawGap+TILE.width/2)*handScale,z:0,layer:baseline},{player:0,index:hand.length,drawn:true,winning,scale:handScale,screenSpace:true});
+    }
+    x+=drawSpan*handScale;
     for(const meld of melds){x+=16*fit;for(const card of meld){
       const width=(card.called?TILE.height:TILE.width)*meldScale;
       const back=card.back&&!revealAll;
